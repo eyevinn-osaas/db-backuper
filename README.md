@@ -70,6 +70,10 @@ Examples:
 - `clickhouse://default:pass@ch.local:9000/analytics`
 - `couchdb://admin:admin@couch.local:5984/documents`
 
+## PostgreSQL restore and missing roles
+
+A dump records which role owns each object. When the target does not have those roles (a new instance, or the temporary instance a backup verification restores into), `pg_restore` rejects the `OWNER TO`, `GRANT`, `REVOKE` and `ALTER DEFAULT PRIVILEGES` statements and exits non-zero after loading the data. The job treats that run as restored and prints a `WARNING:` line with the number of skipped statements and the missing role names. It does so only when every error is `role "..." does not exist` on one of those statements; any other error still ends the job with `ERROR: pg_restore failed`. Owners and grants for the missing roles are not applied, so create the roles first if you need them.
+
 ## Valkey/Redis restore
 
 Valkey/Redis restore loads the backup into a throwaway `valkey-server` inside the job pod and copies the keys to the target with `MIGRATE`. The loader is built from the fork commit pinned in the Dockerfile (`VALKEY_COMMIT`, `eyevinn-osaas/valkey`), because official images cannot read these backups. Every job prints `db-backuper: valkey loader <commit>` as its first line.
@@ -84,7 +88,17 @@ Valkey/Redis restore loads the backup into a throwaway `valkey-server` inside th
 
 ## Encryption
 
-When `ENCRYPTION_KEY` is set, backups are encrypted with AES-256-CBC before uploading to S3, and decrypted after downloading during restore. ClickHouse backups use the native S3 backup engine and do not support client-side encryption.
+When `ENCRYPTION_KEY` is set, backups are encrypted with AES-256-CBC before uploading to S3, and decrypted after downloading during restore.
+
+### ClickHouse
+
+ClickHouse uses its native S3 backup engine, so `encrypt.sh` cannot be applied. With `ENCRYPTION_KEY` set, the job writes a password-protected `.zip` archive (`BACKUP DATABASE ... TO S3(...) SETTINGS password = '<derived>'`) and restore reads it the same way.
+
+- **Derived password**: `HMAC-SHA256(ENCRYPTION_KEY, <archive object key>)` in hex. The tenant key is never sent to ClickHouse. The derived password opens only that one archive.
+- **Residual**: ClickHouse does not mask the `password` setting, so the derived password for an archive is visible in that instance's own `system.query_log` and `system.text_log` (ADR-0006 amendment 2026-11-23).
+- **S3 object shape**: one archive object, not a set of objects under a prefix. ClickHouse selects the format from the extension, so with the key set the object key is `S3_KEY` with `.zip` appended unless it already ends in `.zip`. `S3ObjectKey` for an encrypted backup is therefore `<S3_KEY>.zip`; restore applies the same rule, so it can be given either form. With the key unset nothing changes (a prefix of objects at `S3_KEY`).
+- **Log line**: backup and restore print exactly `ClickHouse archive: password-protected` when the query carried the password, and never otherwise. The banner `Encryption:    enabled` only shows the key is set; assert this line to prove the archive is protected.
+- **Failures**: a restore with a wrong or missing key exits 4 with `ERROR: Decryption failed` and restores nothing; other restore failures exit 5.
 
 ## Failure text
 
