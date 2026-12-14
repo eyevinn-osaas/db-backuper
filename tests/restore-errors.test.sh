@@ -73,7 +73,7 @@ run_script() {
   shift
   OUT=$(env PATH="$STUBS:$PATH" \
     DB_HOST=10.9.9.9 DB_PORT=1234 DB_USER=dbuser DB_PASSWORD="$DBPASS" DB_NAME= \
-    S3_ENDPOINT=http://127.0.0.1:9 S3_ACCESS_KEY=ak S3_SECRET_KEY="$S3SECRET" S3_BUCKET=b S3_KEY=k \
+    S3_ENDPOINT=http://10.9.9.9:9 S3_ACCESS_KEY=ak S3_SECRET_KEY="$S3SECRET" S3_BUCKET=b S3_KEY=k \
     "$@" bash "$SCRIPTS/restore-${engine}.sh" 2>&1)
   RC=$?
   printf '%s\n' "$OUT" | sed 's/^/    | /'
@@ -82,7 +82,7 @@ run_script() {
 # run_entry [VAR=value ...]: run entrypoint.sh with OPERATION=restore. Use VAR= to blank one.
 run_entry() {
   OUT=$(env PATH="$STUBS:$PATH" \
-    S3_ENDPOINT=http://127.0.0.1:9 S3_ACCESS_KEY=ak S3_SECRET_KEY="$S3SECRET" S3_BUCKET=b S3_KEY=k \
+    S3_ENDPOINT=http://10.9.9.9:9 S3_ACCESS_KEY=ak S3_SECRET_KEY="$S3SECRET" S3_BUCKET=b S3_KEY=k \
     OPERATION=restore DATABASE_URL="postgres://dbuser:${DBPASS}@10.9.9.9:5432/db" \
     S3_READY_TIMEOUT_SECONDS=1 \
     "$@" bash "$SCRIPTS/entrypoint.sh" 2>&1)

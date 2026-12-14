@@ -94,6 +94,16 @@ case "$DB_SCHEME" in
     ;;
 esac
 
+# Check the target before any request is made. The host, port and database name checks are for
+# CouchDB only (the parse above is shared by all schemes, other engines keep their inputs as is);
+# the S3 endpoint check is for every type. Each failing check prints its own ERROR: line.
+# shellcheck source=validate-target.sh
+. "${SCRIPT_DIR}/validate-target.sh"
+if [ "$DB_TYPE" = "couchdb" ]; then
+  vt_validate_couchdb || exit 1 # ERROR: line printed by vt_validate_couchdb
+fi
+vt_validate_s3 "${S3_ENDPOINT}" || exit 1 # ERROR: line printed by vt_validate_s3
+
 echo "=== db-backuper ==="
 echo "Operation:     ${OPERATION}"
 echo "Database type: ${DB_TYPE}"

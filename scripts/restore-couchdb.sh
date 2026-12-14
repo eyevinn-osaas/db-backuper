@@ -6,11 +6,18 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${SCRIPT_DIR}/error-trap.sh"
 DUMP_FILE="/tmp/restore.json"
 
-AUTH=""
-if [ -n "${DB_USER:-}" ] && [ -n "${DB_PASSWORD:-}" ]; then
-  AUTH="${DB_USER}:${DB_PASSWORD}@"
+# shellcheck source=validate-target.sh
+. "${SCRIPT_DIR}/validate-target.sh"
+# Credentials go to curl through a config file, never into the URL (a user or password with @ / #
+# would move the request to another host). Host and port are checked by entrypoint.sh (which also
+# exports DB_RESOLVE); the database name is checked again here.
+if [ -n "${DB_NAME:-}" ] && ! vt_valid_db_name "$DB_NAME"; then
+  echo "ERROR: DATABASE_URL database name has characters CouchDB does not accept" >&2
+  exit 5
 fi
-BASE_URL="http://${AUTH}${DB_HOST}:${DB_PORT}"
+vt_couch_curl_init
+trap 'vt_couch_curl_cleanup' EXIT
+BASE_URL="http://${DB_HOST}:${DB_PORT}"
 
 echo "Starting CouchDB restore: ${DB_HOST}:${DB_PORT}/${DB_NAME:-<all>}"
 
@@ -70,6 +77,7 @@ post_docs() {
   fi
   CODE=$(curl -s -o "${RESP}" -w '%{http_code}' -X POST "${BASE_URL}/${DB}/_bulk_docs" \
     -H "Content-Type: application/json" \
+    ${COUCH_CURL_OPTS[@]+"${COUCH_CURL_OPTS[@]}"} \
     --data-binary @"${BODY}") || RC=$?
   rm -f "${BODY}"
   case "${CODE}" in
@@ -138,7 +146,7 @@ restore_database() {
     # Stubs only restore over documents that still exist. Into a missing or empty database every stub
     # document answers 412 missing_stub after other shards have been written: refuse before any write.
     INFO=$(mktemp)
-    CODE=$(curl -s -o "${INFO}" -w '%{http_code}' "${BASE_URL}/${DB}") || CODE=""
+    CODE=$(curl -s -o "${INFO}" -w '%{http_code}' "${BASE_URL}/${DB}" ${COUCH_CURL_OPTS[@]+"${COUCH_CURL_OPTS[@]}"}) || CODE=""
     DOC_COUNT=""
     if [ "${CODE}" = "200" ]; then
       DOC_COUNT=$(jq -r 'if type == "object" and (.doc_count | type) == "number" then .doc_count else "" end' "${INFO}" 2>/dev/null) || DOC_COUNT=""
@@ -151,7 +159,7 @@ restore_database() {
   fi
 
   # Create database if it doesn't exist
-  curl -sf -X PUT "${BASE_URL}/${DB}" 2>/dev/null || true
+  curl -sf -X PUT "${BASE_URL}/${DB}" ${COUCH_CURL_OPTS[@]+"${COUCH_CURL_OPTS[@]}"} 2>/dev/null || true
 
   DB_POSTED=0
   DB_UNREADABLE=0
@@ -176,6 +184,12 @@ else
   # Multi-database restore
   # Read the list in an assignment: a failure inside a for-loop word list is ignored by set -e.
   DBS=$(jq -r 'if type == "object" then keys[] else error("not an object") end' "${DUMP_FILE}") || { echo "ERROR: Dump is not a valid multi-database CouchDB dump" >&2; exit 5; }
+  # Every name is checked before the first write: a key outside the allowed characters ends the
+  # restore, so no database is left out without a signal.
+  while IFS= read -r DB; do
+    [ -z "$DB" ] && continue
+    vt_valid_db_name "$DB" || { echo "ERROR: a database name in the dump has characters CouchDB does not accept, restore stopped before any write" >&2; exit 5; }
+  done <<<"${DBS}"
   # shellcheck disable=SC2086
   for DB in ${DBS}; do
     echo "Restoring database: ${DB}"

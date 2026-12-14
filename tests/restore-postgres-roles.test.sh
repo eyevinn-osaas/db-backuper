@@ -43,7 +43,7 @@ STUB
 run_script() {
   OUT=$(env PATH="$STUBS:$PATH" MC_FIXTURE="$WORK/fixture" \
     DB_HOST=10.9.9.9 DB_PORT=1234 DB_USER=dbuser DB_PASSWORD=pw DB_NAME=app \
-    S3_ENDPOINT=http://127.0.0.1:9 S3_ACCESS_KEY=ak S3_SECRET_KEY=sk S3_BUCKET=b S3_KEY=k \
+    S3_ENDPOINT=http://10.9.9.9:9 S3_ACCESS_KEY=ak S3_SECRET_KEY=sk S3_BUCKET=b S3_KEY=k \
     "$@" bash "$SCRIPTS/restore-postgres.sh" 2>&1)
   RC=$?
   printf '%s\n' "$OUT" | sed 's/^/    | /'

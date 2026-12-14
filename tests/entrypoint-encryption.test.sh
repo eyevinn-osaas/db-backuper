@@ -18,7 +18,7 @@ expect() {
 new_env() {
   WORK=$(mktemp -d)
   mkdir -p "$WORK/opt" "$WORK/bin"
-  cp "$ROOT/scripts/entrypoint.sh" "$WORK/opt/entrypoint.sh"
+  cp "$ROOT/scripts/entrypoint.sh" "$ROOT/scripts/validate-target.sh" "$WORK/opt/"
   chmod +x "$WORK/opt/entrypoint.sh"
   printf '#!/bin/bash\nexit 0\n' > "$WORK/bin/mc"
   chmod +x "$WORK/bin/mc"
@@ -29,7 +29,7 @@ new_env() {
 # and exits 1 at "Script not found". That exit is expected.
 run_entry() {
   env -u ENCRYPTION_KEY PATH="$WORK/bin:$PATH" \
-    S3_ENDPOINT=http://127.0.0.1:9 S3_ACCESS_KEY=ak S3_SECRET_KEY=sk S3_BUCKET=b S3_KEY=k \
+    S3_ENDPOINT=http://10.9.9.9:9 S3_ACCESS_KEY=ak S3_SECRET_KEY=sk S3_BUCKET=b S3_KEY=k \
     OPERATION=backup DATABASE_URL=postgres://u:p@127.0.0.1:5432/db \
     "$@" bash "$WORK/opt/entrypoint.sh" > "$OUT" 2>&1
 }

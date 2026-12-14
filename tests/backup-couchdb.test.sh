@@ -25,7 +25,7 @@ new_env() { # fixtures are written by the caller into $FIX/_all_dbs and $FIX/<db
   mkdir -p "$STUBS" "$WORK/scripts" "$FIX"
   export STUB_LOG="$WORK/log" FIX WORK
   : >"$STUB_LOG"
-  cp "$ROOT/scripts/backup-couchdb.sh" "$WORK/scripts/"
+  cp "$ROOT/scripts/backup-couchdb.sh" "$ROOT/scripts/validate-target.sh" "$WORK/scripts/"
   cat >"$WORK/scripts/s3-upload.sh" <<'STUB'
 #!/bin/bash
 echo "upload $*" >>"$STUB_LOG"

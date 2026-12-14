@@ -24,7 +24,7 @@ new_env() { # fixture content
   printf '%s' "$1" | gzip -c >"$WORK/fixture.json.gz"
   export FIXTURE="$WORK/fixture.json.gz"
   # Scripts are committed as mode 644: run copies made executable.
-  cp "$ROOT/scripts/restore-couchdb.sh" "$ROOT/scripts/error-trap.sh" "$WORK/scripts/"
+  cp "$ROOT/scripts/restore-couchdb.sh" "$ROOT/scripts/validate-target.sh" "$ROOT/scripts/error-trap.sh" "$WORK/scripts/"
   cat >"$WORK/scripts/s3-download.sh" <<'STUB'
 #!/bin/bash
 cp "$FIXTURE" "$3"
