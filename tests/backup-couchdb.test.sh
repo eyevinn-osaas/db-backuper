@@ -125,6 +125,43 @@ run_backup
 expect "exit 0" rc_is 0
 expect "dump is the raw response" dump_expr_is '.rows | length' 4
 
+all_docs_requests_attach() { # every _all_docs request asks for attachments=true and include_docs=true
+  grep '_all_docs' "$STUB_LOG" | grep -qv 'attachments=true' && return 1
+  grep -q '_all_docs' "$STUB_LOG" && ! grep '_all_docs' "$STUB_LOG" | grep -qv 'include_docs=true'
+}
+
+echo "attachments are requested, single database"
+new_env
+alldocs 1 >"$FIX/solo.json"
+export DB_NAME=solo
+run_backup
+expect "exit 0" rc_is 0
+expect "_all_docs request carries attachments=true" all_docs_requests_attach
+
+echo "attachments are requested, all databases"
+new_env
+echo '["a","b"]' >"$FIX/_all_dbs"
+alldocs 1 >"$FIX/a.json"
+alldocs 1 >"$FIX/b.json"
+run_backup
+expect "exit 0" rc_is 0
+expect "both _all_docs requests carry attachments=true" all_docs_requests_attach
+expect "two _all_docs requests" bash -c '[ "$(grep -c _all_docs "$1")" -eq 2 ]' _ "$STUB_LOG"
+
+echo "inline attachment data reaches the dump unchanged, both branches"
+new_env
+jq -c -n '{total_rows:1, offset:0, rows:[{id:"d", key:"d", value:{rev:"2-x"}, doc:{_id:"d", _rev:"2-x", _attachments:{"p.bin":{content_type:"application/octet-stream", revpos:2, digest:"md5-x", data:"AAECAw=="}}}}]}' >"$FIX/solo.json"
+cp "$FIX/solo.json" "$FIX/m.json"
+export DB_NAME=solo
+run_backup
+expect "single: attachment data is in the dump" dump_expr_is '.rows[0].doc._attachments["p.bin"].data' '"AAECAw=="'
+expect "single: no stub in the dump" dump_expr_is '[.. | objects | select(.stub? == true)] | length' '0'
+unset DB_NAME
+echo '["m"]' >"$FIX/_all_dbs"
+run_backup
+expect "all databases: attachment data is in the dump" dump_expr_is '.m.rows[0].doc._attachments["p.bin"].data' '"AAECAw=="'
+expect "all databases: no stub in the dump" dump_expr_is '[.. | objects | select(.stub? == true)] | length' '0'
+
 echo
 echo "passed: $PASS, failed: $FAILN"
 [ "$FAILN" -eq 0 ]

@@ -1,0 +1,39 @@
+{
+  "total_rows": 2,
+  "offset": 0,
+  "rows": [
+    {
+      "id": "attdoc",
+      "key": "attdoc",
+      "value": {
+        "rev": "2-9b736e6b3da8a5201e4962c58f19e1bf"
+      },
+      "doc": {
+        "_id": "attdoc",
+        "_rev": "2-9b736e6b3da8a5201e4962c58f19e1bf",
+        "n": 2,
+        "_attachments": {
+          "photo.bin": {
+            "content_type": "application/octet-stream",
+            "revpos": 2,
+            "digest": "md5-zHh6OjiU7Mfi3l4V39P9uA==",
+            "length": 5000,
+            "stub": true
+          }
+        }
+      }
+    },
+    {
+      "id": "plain1",
+      "key": "plain1",
+      "value": {
+        "rev": "1-731bef401491606a3b246ed178e697c1"
+      },
+      "doc": {
+        "_id": "plain1",
+        "_rev": "1-731bef401491606a3b246ed178e697c1",
+        "n": 1
+      }
+    }
+  ]
+}

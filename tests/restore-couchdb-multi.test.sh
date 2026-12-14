@@ -32,6 +32,8 @@ STUB
   cat >"$STUBS/curl" <<'STUB'
 #!/bin/bash
 echo "curl $*" >>"$STUB_LOG"
+# -w '%{http_code}' reads the status from stdout: answer 201 like CouchDB does for _bulk_docs.
+case "$*" in *'%{http_code}'*) printf 201 ;; esac
 exit 0
 STUB
   chmod +x "$STUBS"/* "$WORK/scripts"/*

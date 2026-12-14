@@ -74,6 +74,12 @@ Examples:
 
 A dump records which role owns each object. When the target does not have those roles (a new instance, or the temporary instance a backup verification restores into), `pg_restore` rejects the `OWNER TO`, `GRANT`, `REVOKE` and `ALTER DEFAULT PRIVILEGES` statements and exits non-zero after loading the data. The job treats that run as restored and prints a `WARNING:` line with the number of skipped statements and the missing role names. It does so only when every error is `role "..." does not exist` on one of those statements; any other error still ends the job with `ERROR: pg_restore failed`. Owners and grants for the missing roles are not applied, so create the roles first if you need them.
 
+## CouchDB attachments
+
+CouchDB backups include the bytes of each document's attachments (inline, base64), so a dump grows by about 4/3 of the attachment size. A backup taken before that change holds attachment stubs without their data. Restoring such a backup into a database that is missing or empty is refused before anything is written (exit 5, `ERROR: backup of database <db> holds attachment stubs without their data ...`), because CouchDB would answer 412 `missing_stub` after writing part of the documents. Over a populated database it runs as before; if CouchDB answers 412 `missing_stub`, the `ERROR:` line says the backup holds stubs. The attachments of such a backup cannot be recovered.
+
+A failed `_bulk_docs` ends with exit 5 and one line `ERROR: _bulk_docs failed for <db>: HTTP <status> error=<error> reason=<reason>` (a transport failure says there was no HTTP status).
+
 ## Valkey/Redis restore
 
 Valkey/Redis restore loads the backup into a throwaway `valkey-server` inside the job pod and copies the keys to the target with `MIGRATE`. The loader is built from the fork commit pinned in the Dockerfile (`VALKEY_COMMIT`, `eyevinn-osaas/valkey`), because official images cannot read these backups. Every job prints `db-backuper: valkey loader <commit>` as its first line.
