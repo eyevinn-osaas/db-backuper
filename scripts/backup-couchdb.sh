@@ -37,29 +37,28 @@ else
     [ -z "$DB" ] && continue
     vt_valid_db_name "$DB" || { echo "ERROR: a database name returned by _all_dbs has characters CouchDB does not accept, backup stopped" >&2; exit 2; }
   done <<<"${DBS}"
-  # Document data never goes through argv: one argument is capped at 128 KiB (MAX_ARG_STRLEN).
-  PARTS=()
-  i=0
+  # Document data never goes through argv (one argument is capped at 128 KiB, MAX_ARG_STRLEN) and
+  # never sits in memory: each _all_docs body streams from curl into gzip. The dump is a series of
+  # gzip members (`{`, `"<db>":`, the body, `,`, ... `}`) that gunzip reads as one stream, so the
+  # format is the same object keyed by database name as before.
+  printf '{' | gzip > "${DUMP_FILE}"
+  sep=""
   for DB in ${DBS}; do
     echo "Backing up database: ${DB}"
-    i=$((i + 1))
-    curl -sf "${BASE_URL}/${DB}/_all_docs?${ALL_DOCS_QUERY}" -o "${TMP}/raw.json" ${COUCH_CURL_OPTS[@]+"${COUCH_CURL_OPTS[@]}"} || { echo "ERROR: Failed to dump ${DB}" >&2; exit 2; }
-    # One part per database: `"<db>":<_all_docs body>`. The parts are concatenated into one object
-    # below, so peak memory is one database (attachments make a database large), not all of them.
-    { jq -cn --arg db "$DB" '$db' | tr -d '\n'; printf ':'; jq -c . "${TMP}/raw.json"; } > "${TMP}/${i}.part" || { echo "ERROR: Failed to dump ${DB}" >&2; exit 2; }
-    rm -f "${TMP}/raw.json"
-    PARTS+=("${TMP}/${i}.part")
+    PART="${TMP}/part.json.gz"
+    # pipefail: a transfer that ends early (curl non-zero) fails the pipeline.
+    curl -sf "${BASE_URL}/${DB}/_all_docs?${ALL_DOCS_QUERY}" ${COUCH_CURL_OPTS[@]+"${COUCH_CURL_OPTS[@]}"} \
+      | gzip > "${PART}" || { echo "ERROR: Failed to dump ${DB}" >&2; exit 2; }
+    # Validity check in constant memory (jq --stream emits events, never the whole value). An empty
+    # body gives zero events and exits 0 under `inputs | empty`, so the events are counted.
+    gunzip -c "${PART}" | jq -n --stream 'reduce inputs as $e (0; . + 1) | if . == 0 then error("empty body") else empty end' >/dev/null 2>&1 \
+      || { echo "ERROR: Failed to dump ${DB}" >&2; exit 2; }
+    { printf '%s' "$sep"; jq -cn --arg db "$DB" '$db' | tr -d '\n'; printf ':'; } | gzip >> "${DUMP_FILE}"
+    cat "${PART}" >> "${DUMP_FILE}"
+    rm -f "${PART}"
+    sep=","
   done
-  {
-    printf '{'
-    sep=""
-    for part in ${PARTS[@]+"${PARTS[@]}"}; do
-      printf '%s' "$sep"
-      cat "$part"
-      sep=","
-    done
-    printf '}'
-  } | gzip > "${DUMP_FILE}"
+  printf '}' | gzip >> "${DUMP_FILE}"
 fi
 
 DUMP_SIZE=$(stat -c%s "${DUMP_FILE}" 2>/dev/null || stat -f%z "${DUMP_FILE}")

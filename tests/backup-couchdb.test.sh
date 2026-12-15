@@ -41,6 +41,7 @@ case "$url" in
   */_all_dbs) cat "$FIX/_all_dbs"; exit 0 ;;
 esac
 db="${url#http://*/}"; db="${db%%/*}"
+if [ -f "$FIX/$db.partial" ]; then cat "$FIX/$db.partial"; exit 18; fi
 [ -f "$FIX/$db.json" ] || exit 22
 if [ -n "$out" ]; then cat "$FIX/$db.json" >"$out"; else cat "$FIX/$db.json"; fi
 STUB
@@ -108,6 +109,35 @@ echo 'not json' >"$FIX/a.json"
 run_backup
 expect "exit 2" rc_is 2
 expect "ERROR line" says "ERROR: Failed to dump a"
+expect "no upload" no_upload
+
+echo "transfer ends early after the first bytes"
+new_env
+echo '["a","cut"]' >"$FIX/_all_dbs"
+alldocs 1 >"$FIX/a.json"
+printf '{"total_rows":5,"offset":0,"rows":[{"id":"d0"' >"$FIX/cut.partial"
+run_backup
+expect "exit 2" rc_is 2
+expect "exactly one ERROR: Failed to dump line" error_count_is '^ERROR: Failed to dump cut$' 1
+expect "no upload" no_upload
+
+echo "empty 200 body"
+new_env
+echo '["a","empty"]' >"$FIX/_all_dbs"
+alldocs 1 >"$FIX/a.json"
+: >"$FIX/empty.json"
+run_backup
+expect "exit 2" rc_is 2
+expect "exactly one ERROR: Failed to dump line" error_count_is '^ERROR: Failed to dump empty$' 1
+expect "no upload" no_upload
+
+echo "truncated JSON body with exit 0"
+new_env
+echo '["trunc"]' >"$FIX/_all_dbs"
+printf '{"total_rows":5,"rows":[{"id":' >"$FIX/trunc.json"
+run_backup
+expect "exit 2" rc_is 2
+expect "exactly one ERROR: Failed to dump line" error_count_is '^ERROR: Failed to dump trunc$' 1
 expect "no upload" no_upload
 
 echo "zero databases"
