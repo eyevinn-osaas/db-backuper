@@ -102,6 +102,44 @@ expect "_bulk_docs POST per database" curl_count '_bulk_docs' 2
 expect "success line" says "CouchDB restore completed successfully"
 expect "no secret in output" no_secret
 
+echo "dumps without a rows array fail, multi-database"
+new_env '{"a":{}}'
+run_restore
+expect "exit 5" rc_is 5
+expect "no success line" not_says "completed successfully"
+expect "no _bulk_docs call" no_bulk
+
+echo "dumps without a rows array fail, single database"
+for D in '{"foo":1}' '{"a":{}}' '{"rows":{}}' '{"rows":"x"}' '[1,2]'; do
+  new_env "$D"
+  DB_NAME=solo run_restore
+  expect "exit 5 for $D" rc_is 5
+  expect "no success line for $D" not_says "completed successfully"
+  expect "no _bulk_docs call for $D" no_bulk
+done
+new_env '{"rows":[]}'
+DB_NAME=solo run_restore
+expect "empty rows array is still success" rc_is 0
+new_env '{"rows":[{"doc":{"_id":"1","_rev":"1-x"}}]}'
+DB_NAME=solo run_restore
+expect "non-empty rows array is success" rc_is 0
+expect "document posted" curl_count '_bulk_docs' 1
+
+echo "producer failure after the first document ends the restore with 5"
+new_env '{"rows":[{"doc":{"_id":"1","_rev":"1-x"}},{"doc":{"_id":"2","_rev":"1-x"}}]}'
+cat >"$STUBS/jq" <<'STUB'
+#!/bin/bash
+case "$*" in
+  *fromstream*) /usr/bin/jq "$@" | head -n 1; exit 3 ;;
+  *) exec /usr/bin/jq "$@" ;;
+esac
+STUB
+chmod +x "$STUBS/jq"
+DB_NAME=solo run_restore
+expect "exit 5" rc_is 5
+expect "no success line" not_says "completed successfully"
+expect "reading error line" says "reading the documents of database solo from the dump failed"
+
 echo
 echo "passed: $PASS, failed: $FAILN"
 [ "$FAILN" -eq 0 ]
