@@ -129,7 +129,7 @@ The console shows the last `ERROR:` line of the restore job log. Every restore f
 
 ## OSC Integration
 
-This project is designed to be used as an [Eyevinn Open Source Cloud](https://www.osaas.io) job service. When imported into the OSC catalog, the platform auto-generates an orchestrator that manages job creation, status tracking, and log retrieval via REST API.
+This project is designed to be used as an [Eyevinn Open Source Cloud](https://www.liivo.ai/) job service. When imported into the OSC catalog, the platform auto-generates an orchestrator that manages job creation, status tracking, and log retrieval via REST API.
 
 ## License
 
