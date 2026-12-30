@@ -51,7 +51,7 @@ The `DATABASE_URL` scheme determines which database client tool to use:
 
 | Scheme | Database | Backup Tool | Default Port |
 |--------|----------|-------------|-------------|
-| `postgres://` or `postgresql://` | PostgreSQL | pg_dump / pg_restore | 5432 |
+| `postgres://` or `postgresql://` | PostgreSQL | pg_dump, pg_dumpall / pg_restore, psql | 5432 |
 | `mariadb://` or `mysql://` | MariaDB/MySQL | mysqldump / mysql | 3306 |
 | `valkey://` or `redis://` | Valkey/Redis | redis-cli (backup), valkey-server + valkey-cli (restore) | 6379 |
 | `clickhouse://` | ClickHouse | clickhouse-client | 9000 |
@@ -72,7 +72,7 @@ Examples:
 
 ## PostgreSQL restore and missing roles
 
-A dump records which role owns each object. When the target does not have those roles (a new instance, or the temporary instance a backup verification restores into), `pg_restore` rejects the `OWNER TO`, `GRANT`, `REVOKE` and `ALTER DEFAULT PRIVILEGES` statements and exits non-zero after loading the data. The job treats that run as restored and prints a `WARNING:` line with the number of skipped statements and the missing role names. It does so only when every error is `role "..." does not exist` on one of those statements; any other error still ends the job with `ERROR: pg_restore failed`. Owners and grants for the missing roles are not applied, so create the roles first if you need them.
+This applies to single-database backups. A dump records which role owns each object. When the target does not have those roles (a new instance, or the temporary instance a backup verification restores into), `pg_restore` rejects the `OWNER TO`, `GRANT`, `REVOKE` and `ALTER DEFAULT PRIVILEGES` statements and exits non-zero after loading the data. The job treats that run as restored and prints a `WARNING:` line with the number of skipped statements and the missing role names. It does so only when every error is `role "..." does not exist` on one of those statements; any other error still ends the job with `ERROR: pg_restore failed`. Owners and grants for the missing roles are not applied, so create the roles first if you need them.
 
 ## CouchDB attachments
 
@@ -82,15 +82,23 @@ A failed `_bulk_docs` ends with exit 5 and one line `ERROR: _bulk_docs failed fo
 
 ## PostgreSQL bundle backups (roles and all databases)
 
-The restore job also reads a bundle: one tar file at `S3_KEY` (encrypted as a whole when `ENCRYPTION_KEY` is set). The backup job does not write bundles yet, it writes a single `pg_dump -Fc` file.
+A PostgreSQL backup is a bundle: one tar file at `S3_KEY` (encrypted as a whole when `ENCRYPTION_KEY` is set). It is not a `pg_dump` file, whatever the object is called: to use it without this image, unpack it with `tar` and restore `roles.sql` and each file in `db/`. The restore job also reads the single `pg_dump -Fc` files that earlier backups wrote.
+
+The bundle holds the password hashes of the roles. Without `ENCRYPTION_KEY` they are stored unencrypted, like the data.
+
+- The connecting user must be able to read `pg_authid` (a superuser) and connect to every database. Otherwise the backup fails.
+- Every database that is not a template is included. A database with `ALLOW_CONNECTIONS false` fails the backup. A database left over from an interrupted `DROP DATABASE` is skipped.
+- Any error fails the job before the upload.
+- Each database is dumped on its own, so the bundle is not one snapshot across databases.
+- The job needs free disk of about twice the size of the dumps when `ENCRYPTION_KEY` is set.
 
 | Member | Content |
 |--------|---------|
 | `db-backuper-manifest.json` | `{"format":"db-backuper-postgres","version":1,"mainDatabase":"app","databases":[{"name":"app","file":"db/0.dump"}]}` |
-| `roles.sql` | Output of `pg_dumpall --roles-only`, with password hashes |
+| `roles.sql` | Output of `pg_dumpall --roles-only`, with password hashes, without the connecting user |
 | `db/<number>.dump` | One `pg_dump -Fc` file per database |
 
-- Roles are created first, in one transaction. A role that already exists in the target is not altered and gets no new memberships, so the connecting user keeps its password.
+- Roles are created first, in one transaction. A role that already exists in the target is not altered and gets no new memberships, so the connecting user keeps its password. The connecting user of the backup is not in the bundle: a target must already have a role of that name if it owns objects or is named in grants or policies.
 - The main database is restored into the database of the job. Other databases keep their names and are created when missing.
 - Database settings and grants are restored too. They are skipped, with a `WARNING:` line, when the main database is restored under another name.
 - Any error fails the job, a missing role included. The handling of missing roles described above applies to single-database backups only.
