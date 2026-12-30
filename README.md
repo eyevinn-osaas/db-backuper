@@ -80,6 +80,22 @@ CouchDB backups include the bytes of each document's attachments (inline, base64
 
 A failed `_bulk_docs` ends with exit 5 and one line `ERROR: _bulk_docs failed for <db>: HTTP <status> error=<error> reason=<reason>` (a transport failure says there was no HTTP status).
 
+## PostgreSQL bundle backups (roles and all databases)
+
+The restore job also reads a bundle: one tar file at `S3_KEY` (encrypted as a whole when `ENCRYPTION_KEY` is set). The backup job does not write bundles yet, it writes a single `pg_dump -Fc` file.
+
+| Member | Content |
+|--------|---------|
+| `db-backuper-manifest.json` | `{"format":"db-backuper-postgres","version":1,"mainDatabase":"app","databases":[{"name":"app","file":"db/0.dump"}]}` |
+| `roles.sql` | Output of `pg_dumpall --roles-only`, with password hashes |
+| `db/<number>.dump` | One `pg_dump -Fc` file per database |
+
+- Roles are created first, in one transaction. A role that already exists in the target is not altered and gets no new memberships, so the connecting user keeps its password.
+- The main database is restored into the database of the job. Other databases keep their names and are created when missing.
+- Database settings and grants are restored too. They are skipped, with a `WARNING:` line, when the main database is restored under another name.
+- Any error fails the job, a missing role included. The handling of missing roles described above applies to single-database backups only.
+- Role errors are logged with string values masked.
+
 ## Valkey/Redis restore
 
 Valkey/Redis restore loads the backup into a throwaway `valkey-server` inside the job pod and copies the keys to the target with `MIGRATE`. The loader is built from the fork commit pinned in the Dockerfile (`VALKEY_COMMIT`, `eyevinn-osaas/valkey`), because official images cannot read these backups. Every job prints `db-backuper: valkey loader <commit>` as its first line.

@@ -22,6 +22,15 @@ fi
 RESTORE_STEP="restore"
 export PGPASSWORD="${DB_PASSWORD}"
 
+# A backup that carries roles and all databases is a tar file with a manifest (see README.md).
+# Anything else is a single-database pg_dump file and is restored as below.
+if [ "$(head -c 5 "${DUMP_FILE}")" != "PGDMP" ] \
+  && tar -tf "${DUMP_FILE}" db-backuper-manifest.json >/dev/null 2>&1; then
+  "${SCRIPT_DIR}/restore-postgres-bundle.sh" "${DUMP_FILE}" || exit $?
+  echo "PostgreSQL restore completed successfully"
+  exit 0
+fi
+
 PG_RESTORE_ERRORS="$(mktemp /tmp/pg_restore.err.XXXXXX)"
 trap 'rm -f "${PG_RESTORE_ERRORS}"' EXIT
 
